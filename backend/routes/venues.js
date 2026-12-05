@@ -5,7 +5,7 @@ const HttpError = require('../middleware/httpError');
 const { requireAuth, optionalAuth } = require('../middleware/auth');
 
 const router = express.Router();
-const SPORTS = ['Badminton', 'Basketball', 'Volleyball', 'Pickleball', 'Futsal', 'Tennis'];
+const SPORTS = ['Badminton', 'Basketball', 'Volleyball', 'Pickleball', 'Futsal', 'Tennis', 'Table Tennis', 'Chess']
 
 // The first "?" is the current time (for counting upcoming games)
 const VENUE_SELECT = `

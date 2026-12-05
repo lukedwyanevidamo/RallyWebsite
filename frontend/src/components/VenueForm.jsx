@@ -2,7 +2,7 @@ import { useState } from "react";
 import ImagePicker from "./ImagePicker";
 import { api } from "../services/api";
 
-export const VENUE_SPORTS = ["Badminton", "Basketball", "Volleyball", "Pickleball", "Futsal", "Tennis"];
+export const VENUE_SPORTS = ["Badminton", "Basketball", "Volleyball", "Pickleball", "Futsal", "Tennis", "Table Tennis", "Chess"];
 
 const input =
   "mt-1 w-full rounded-xl border border-[#D7E4F7] bg-white px-4 py-2.5 text-sm text-[#1F2437] outline-none focus:border-[#34D974]";

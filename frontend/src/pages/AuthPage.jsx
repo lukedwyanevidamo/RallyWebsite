@@ -86,7 +86,7 @@ export default function AuthPage({ mode }) {
           </ul>
         </div>
 
-        <p className="relative text-xs text-[#8A94AB]">Badminton · Pickleball · Basketball · Volleyball · Futsal · Tennis</p>
+        <p className="relative text-xs text-[#8A94AB]">Badminton · Pickleball · Basketball · Volleyball · Futsal · Tennis · Table Tennis · Chess</p>
       </section>
 
       {/* Form */}

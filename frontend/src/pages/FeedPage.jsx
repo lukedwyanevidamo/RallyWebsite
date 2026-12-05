@@ -354,9 +354,13 @@ export default function FeedPage() {
 
           {!loading && visible.length === 0 && (
             <p className="py-10 text-center text-[#5B6478]">
-              {filter === "Network"
-                ? "Nothing here yet. Add people from their profile or in My Network to see their posts."
-                : "Nothing here yet."}
+              {!user
+                ? "Log in to see posts from your friends and clubs."
+                : filter === "Network"
+                  ? "Nothing here yet. Add friends from their profile or in My Network to see their posts."
+                  : filter === "Clubs"
+                    ? "Nothing here yet. Join a club to see its posts."
+                    : "Nothing here yet. Add friends or join a club to fill your feed."}
             </p>
           )}
 

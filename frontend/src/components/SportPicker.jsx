@@ -1,5 +1,4 @@
-export const SPORTS = ["Badminton", "Basketball", "Volleyball", "Pickleball", "Futsal", "Tennis"];
-
+export const SPORTS = ["Badminton", "Basketball", "Volleyball", "Pickleball", "Futsal", "Tennis", "Table Tennis", "Chess"];
 export default function SportPicker({ value = [], onChange }) {
   const toggle = (s) => onChange(value.includes(s) ? value.filter((x) => x !== s) : [...value, s]);
   return (

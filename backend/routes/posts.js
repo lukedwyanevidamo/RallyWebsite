@@ -6,25 +6,29 @@ const { requireAuth, optionalAuth } = require('../middleware/auth');
 
 const router = express.Router();
 
-// Check whether a user can access a post.
-// Club posts are public.
-// Network posts are visible to the author and their network contacts.
+// Who can see a post:
+// - the author
+// - members of the club, for club posts
+// - the author's friends, for personal posts
 async function canViewPost(postId, viewerId) {
+  const v = viewerId || 0;
+
   const [rows] = await db.query(
     `SELECT p.id
      FROM posts p
      WHERE p.id = ?
        AND (
-         p.club_id IS NOT NULL
-         OR p.user_id = ?
-         OR EXISTS (
-           SELECT 1
-           FROM network n
-           WHERE n.user_id = ?
-             AND n.contact_id = p.user_id
-         )
+         p.user_id = ?
+         OR (p.club_id IS NOT NULL AND EXISTS (
+           SELECT 1 FROM club_members cmb
+           WHERE cmb.club_id = p.club_id AND cmb.user_id = ?
+         ))
+         OR (p.club_id IS NULL AND EXISTS (
+           SELECT 1 FROM network n
+           WHERE n.user_id = ? AND n.contact_id = p.user_id
+         ))
        )`,
-    [postId, viewerId || 0, viewerId || 0]
+    [postId, v, v, v]
   );
 
   return rows.length > 0;
@@ -48,20 +52,21 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
   const where = [];
   const params = [viewer];
 
-  // Privacy: Club posts are public.
-  // Network posts are visible to the author and their contacts.
+  // Privacy: you only see your own posts, posts in clubs you joined,
+  // and personal posts from your friends.
   where.push(`(
-    p.club_id IS NOT NULL
-    OR p.user_id = ?
-    OR EXISTS (
-      SELECT 1
-      FROM network n
-      WHERE n.user_id = ?
-        AND n.contact_id = p.user_id
-    )
+    p.user_id = ?
+    OR (p.club_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM club_members cmb
+      WHERE cmb.club_id = p.club_id AND cmb.user_id = ?
+    ))
+    OR (p.club_id IS NULL AND EXISTS (
+      SELECT 1 FROM network n
+      WHERE n.user_id = ? AND n.contact_id = p.user_id
+    ))
   )`);
 
-  params.push(viewer, viewer);
+  params.push(viewer, viewer, viewer);
 
   if (req.query.club_id) {
     where.push('p.club_id = ?');

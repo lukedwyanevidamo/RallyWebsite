@@ -4,7 +4,7 @@ const wrap = require('../middleware/asyncHandler');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
-const SPORTS = ['Badminton', 'Basketball', 'Volleyball', 'Pickleball', 'Futsal', 'Tennis'];
+const SPORTS = ['Badminton', 'Basketball', 'Volleyball', 'Pickleball', 'Futsal', 'Tennis', 'Table Tennis', 'Chess'];
 const MIN_RATINGS = 3; // a player needs this many ratings before their average is shown
 
 const num = (v) => Number(v) || 0;

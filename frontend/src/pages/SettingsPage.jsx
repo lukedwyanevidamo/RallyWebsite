@@ -8,8 +8,10 @@ import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
 const LEVELS = ["beginner", "intermediate", "advanced", "professional"];
+
 const input =
   "mt-1 w-full rounded-xl border border-[#D7E4F7] bg-white px-4 py-2.5 text-sm text-[#1F2437] outline-none focus:border-[#34D974]";
+
 const card = "rounded-2xl border border-[#D7E4F7] bg-white p-5";
 
 export default function SettingsPage() {
@@ -23,7 +25,17 @@ export default function SettingsPage() {
     sports: [],
   });
 
-  const [pw, setPw] = useState({ current: "", next: "", again: "" });
+  const [pw, setPw] = useState({
+    current: "",
+    next: "",
+    again: "",
+  });
+
+  const [em, setEm] = useState({
+    email: "",
+    password: "",
+  });
+
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -41,7 +53,9 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (!notice) return;
+
     const t = setTimeout(() => setNotice(""), 3500);
+
     return () => clearTimeout(t);
   }, [notice]);
 
@@ -78,11 +92,13 @@ export default function SettingsPage() {
     e.preventDefault();
     setError("");
 
-    if (pw.next.length < 8)
+    if (pw.next.length < 8) {
       return setError("New password must be at least 8 characters.");
+    }
 
-    if (pw.next !== pw.again)
+    if (pw.next !== pw.again) {
       return setError("The new passwords don't match.");
+    }
 
     setBusy(true);
 
@@ -92,8 +108,39 @@ export default function SettingsPage() {
         new_password: pw.next,
       });
 
-      setPw({ current: "", next: "", again: "" });
+      setPw({
+        current: "",
+        next: "",
+        again: "",
+      });
+
       setNotice("Password changed.");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveEmail = async (e) => {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+
+    try {
+      updateUser(
+        await api.changeEmail({
+          new_email: em.email,
+          current_password: em.password,
+        })
+      );
+
+      setEm({
+        email: "",
+        password: "",
+      });
+
+      setNotice("Email updated.");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -110,7 +157,10 @@ export default function SettingsPage() {
 
   return (
     <main className="min-h-screen bg-[#F0F6FE]">
-      <PageHeader title="Settings" subtitle="Your profile and account" />
+      <PageHeader
+        title="Settings"
+        subtitle="Your profile and account"
+      />
 
       <div className="mx-auto max-w-3xl space-y-5 px-4 pb-24 pt-5">
         {error && (
@@ -128,8 +178,11 @@ export default function SettingsPage() {
           </p>
         )}
 
+        {/* PROFILE */}
         <section className={card}>
-          <h2 className="text-lg font-black text-[#1F2437]">Profile</h2>
+          <h2 className="text-lg font-black text-[#1F2437]">
+            Profile
+          </h2>
 
           <div className="mt-4 flex flex-wrap items-start gap-6">
             <div>
@@ -220,8 +273,11 @@ export default function SettingsPage() {
           </div>
         </section>
 
+        {/* ACCOUNT - CHANGE PASSWORD */}
         <section className={card}>
-          <h2 className="text-lg font-black text-[#1F2437]">Account</h2>
+          <h2 className="text-lg font-black text-[#1F2437]">
+            Account
+          </h2>
 
           <p className="mt-2 text-sm text-[#5B6478]">
             Signed in as{" "}
@@ -293,8 +349,71 @@ export default function SettingsPage() {
           </form>
         </section>
 
+        {/* CHANGE EMAIL */}
         <section className={card}>
-          <h2 className="text-lg font-black text-[#1F2437]">Session</h2>
+          <h2 className="text-lg font-black text-[#1F2437]">
+            Change email
+          </h2>
+
+          <p className="mt-2 text-sm text-[#5B6478]">
+            Currently{" "}
+            <span className="font-semibold text-[#1F2437]">
+              {user.email}
+            </span>
+          </p>
+
+          <form
+            onSubmit={saveEmail}
+            className="mt-4 grid gap-4 sm:grid-cols-2"
+          >
+            <label className="block">
+              <span className="text-sm font-semibold text-[#1F2437]">
+                New email
+              </span>
+
+              <input
+                type="email"
+                value={em.email}
+                onChange={(e) =>
+                  setEm({ ...em, email: e.target.value })
+                }
+                required
+                className={input}
+              />
+            </label>
+
+            <label className="block">
+              <span className="text-sm font-semibold text-[#1F2437]">
+                Current password
+              </span>
+
+              <input
+                type="password"
+                value={em.password}
+                onChange={(e) =>
+                  setEm({ ...em, password: e.target.value })
+                }
+                required
+                className={input}
+              />
+            </label>
+
+            <div className="sm:col-span-2">
+              <button
+                disabled={busy}
+                className="rounded-xl border border-[#1F2437] px-5 py-2.5 text-sm font-bold text-[#1F2437] hover:bg-[#F0F6FE] disabled:opacity-50"
+              >
+                Update email
+              </button>
+            </div>
+          </form>
+        </section>
+
+        {/* SESSION */}
+        <section className={card}>
+          <h2 className="text-lg font-black text-[#1F2437]">
+            Session
+          </h2>
 
           <button
             onClick={signOut}

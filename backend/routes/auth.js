@@ -7,7 +7,7 @@ const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
 const LEVELS = ['beginner', 'intermediate', 'advanced', 'professional'];
-const SPORTS = ['Badminton', 'Basketball', 'Volleyball', 'Pickleball', 'Futsal', 'Tennis'];
+const SPORTS = ['Badminton', 'Basketball', 'Volleyball', 'Pickleball', 'Futsal', 'Tennis', 'Table Tennis', 'Chess'];
 
 // Array or "a,b" -> "a,b" with only known sports; null means "not sent"
 const toSports = (v) => {
@@ -118,6 +118,37 @@ router.put('/password', requireAuth, wrap(async (req, res) => {
   }
   await db.query('UPDATE users SET password_hash = ? WHERE id = ?', [await bcrypt.hash(new_password, 10), req.user.id]);
   res.json({ ok: true });
+}));
+
+// PUT /api/auth/email   { new_email, current_password }
+router.put('/email', requireAuth, wrap(async (req, res) => {
+  const newEmail = (req.body.new_email || '').trim().toLowerCase();
+  const { current_password } = req.body;
+
+  if (!/^\S+@\S+\.\S+$/.test(newEmail)) {
+    return res.status(400).json({ error: 'Enter a valid email' });
+  }
+
+  const [rows] = await db.query('SELECT * FROM users WHERE id = ?', [req.user.id]);
+  const user = rows[0];
+
+  if (!user || typeof current_password !== 'string' || !(await bcrypt.compare(current_password, user.password_hash))) {
+    return res.status(400).json({ error: 'Your current password is wrong' });
+  }
+
+  if (newEmail === user.email) {
+    return res.status(400).json({ error: 'That is already your email' });
+  }
+
+  const [taken] = await db.query('SELECT id FROM users WHERE email = ? AND id <> ?', [newEmail, req.user.id]);
+  if (taken.length) {
+    return res.status(409).json({ error: 'That email is already registered' });
+  }
+
+  await db.query('UPDATE users SET email = ? WHERE id = ?', [newEmail, req.user.id]);
+
+  const [fresh] = await db.query('SELECT * FROM users WHERE id = ?', [req.user.id]);
+  res.json(publicUser(fresh[0]));
 }));
 
 module.exports = router;

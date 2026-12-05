@@ -90,6 +90,7 @@ export const api = {
 
   support: (b) => request('/messages/support', { method: 'POST', body: b }),
   changePassword: (b) => request('/auth/password', { method: 'PUT', body: b }),
+  changeEmail: (b) => request('/auth/email', { method: 'PUT', body: b }),
   userClubs: (id) => request(`/users/${id}/clubs`),
   stats: () => request('/me/stats'),
   history: () => request('/me/history'),
