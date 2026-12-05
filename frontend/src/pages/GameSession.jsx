@@ -276,9 +276,11 @@ export default function GameSession({
     load();
   }, [load]);
 
-  // Keep the live board fresh for everyone
+  // FIX: keep the board fresh for everyone while the game is upcoming,
+  // waiting for the host, or live. Participants no longer need to reload
+  // when the host starts the session.
   useEffect(() => {
-    if (data?.phase !== "live") return;
+    if (!["upcoming", "waiting", "live"].includes(data?.phase)) return;
     const t = setInterval(load, 15000);
     return () => clearInterval(t);
   }, [data?.phase, load]);
@@ -777,7 +779,8 @@ export default function GameSession({
             ["Matches", done.length],
             ["Players", present.length],
             ["Played for", span(new Date(endTime) - new Date(data.starts_at))],
-            ["Rating", data.session_count ? `★ ${data.session_avg.toFixed(1)}` : "–"],
+            // FIX: session_avg can be null, so guard before calling toFixed
+            ["Rating", data.session_count ? `★ ${Number(data.session_avg ?? 0).toFixed(1)}` : "–"],
           ].map(([label, value]) => (
             <div key={label} className="rounded-xl bg-white/10 px-3 py-3 text-center">
               <p className="text-2xl font-black">{value}</p>

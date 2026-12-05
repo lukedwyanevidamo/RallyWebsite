@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Avatar } from "../components/Placeholders";
@@ -90,6 +89,27 @@ export default function GamePage() {
     if (game.phase === "live") setTab("session");
   }, [game, linkedTab]);
 
+  // FIX: keep the page fresh while the game is upcoming, waiting or live,
+  // so participants see the host start the session without reloading.
+  // (Paused while the host is editing so the form is not disturbed.)
+  const phase = game?.phase;
+  useEffect(() => {
+    if (!phase || !["upcoming", "waiting", "live"].includes(phase) || editing) return;
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [phase, editing, load]);
+
+  // FIX: when the host starts the session while this page is open,
+  // jump everyone to the Live tab (unless the link asked for a tab).
+  const lastPhase = useRef(null);
+  useEffect(() => {
+    if (!phase) return;
+    if (lastPhase.current && lastPhase.current !== "live" && phase === "live" && !linkedTab) {
+      setTab("session");
+    }
+    lastPhase.current = phase;
+  }, [phase, linkedTab]);
+
   // Runs an action, reloads, and tells the caller if it worked
   const run = async (fn) => {
     setBusy(true);
@@ -139,7 +159,6 @@ export default function GamePage() {
   }
 
   const cancelled = game.status === "cancelled";
-  const phase = game.phase;
   const upcoming = phase === "upcoming";
   const waiting = phase === "waiting";
   const live = phase === "live";
