@@ -1,9 +1,11 @@
+
 const express = require('express');
 const db = require('../config/db');
 const wrap = require('../middleware/asyncHandler');
 const HttpError = require('../middleware/httpError');
 const { requireAuth, optionalAuth } = require('../middleware/auth');
 const { sportConfig } = require('../config/sports');
+const { START_EARLY_MS, endsAt, phaseOf } = require('../utils/gamePhase');
 
 const router = express.Router();
 const LEVELS = ['all', 'beginner', 'intermediate', 'advanced', 'professional'];
@@ -13,7 +15,7 @@ const MODES = ['onsite', 'online'];
 const GAME_SELECT = `
   SELECT g.id, g.club_id, g.host_id, g.title, g.venue, g.venue_id, g.starts_at, g.duration_hours,
          g.level, g.slots, g.fee, g.payment_mode, g.payment_method, g.payment_account,
-         g.notes, g.status, g.ended_at, g.format, g.team_size,
+         g.notes, g.status, g.ended_at, g.started_at, g.format, g.team_size,
          c.name AS club_name, c.image_url AS club_image, c.owner_id AS club_owner_id,
          c.sport, c.location AS club_location,
          v.name AS venue_name, v.address AS venue_address, v.city AS venue_city,
@@ -29,11 +31,8 @@ const GAME_SELECT = `
 
 // Payment account details are only shown to people who need them
 const shape = (g, showPay = false) => {
-  const now = new Date();
-  const start = new Date(g.starts_at);
-  const end = new Date(start.getTime() + Number(g.duration_hours || 2) * 3600000);
-
   const cfg = sportConfig(g.sport);
+  const phase = phaseOf(g);
 
   const out = {
     ...g,
@@ -42,7 +41,10 @@ const shape = (g, showPay = false) => {
     team_size: g.team_size || cfg.teamSize,
     scoring: cfg.scoring,
     unit: cfg.unit,
-    is_live: g.status === 'open' && !g.ended_at && start <= now && now < end,
+    phase,
+    is_live: phase === 'live',
+    ends_at: endsAt(g),
+    start_opens_at: new Date(new Date(g.starts_at).getTime() - START_EARLY_MS),
   };
 
   if (!showPay) delete out.payment_account;
@@ -200,7 +202,7 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
   const where = [
     past
       ? 'g.starts_at < ?'
-      : "g.status = 'open' AND g.ended_at IS NULL AND DATE_ADD(g.starts_at, INTERVAL g.duration_hours HOUR) > ?",
+      : "g.status = 'open' AND g.ended_at IS NULL AND DATE_ADD(COALESCE(g.started_at, g.starts_at), INTERVAL g.duration_hours HOUR) > ?",
   ];
 
   const params = [uid, new Date()];
@@ -306,8 +308,14 @@ router.get('/:id', optionalAuth, wrap(async (req, res) => {
     ...(manage ? { paid: !!p.paid, receipt_url: p.receipt_url, receipt_at: p.receipt_at } : {}),
   });
 
+  const shaped = shape(game, showPay);
+
   res.json({
-    ...shape(game, showPay),
+    ...shaped,
+    can_start:
+      manage &&
+      (shaped.phase === 'waiting' ||
+        (shaped.phase === 'upcoming' && Date.now() >= new Date(shaped.start_opens_at).getTime())),
     players: rows.filter((p) => p.status === 'joined').map(person),
     waitlist: rows.filter((p) => p.status === 'waitlist').map(person),
     requests: manage ? rows.filter((p) => p.status === 'requested').map(person) : [],
@@ -412,6 +420,10 @@ router.put('/:id', requireAuth, wrap(async (req, res) => {
     throw new HttpError(400, 'This game was cancelled');
   }
 
+  if (game.started_at) {
+    throw new HttpError(400, 'The session already started, so this game can no longer be edited');
+  }
+
   const f = parseFields(req.body, game, game.sport);
   await checkVenue(f.venueId);
 
@@ -478,6 +490,10 @@ router.post('/:id/cancel', requireAuth, wrap(async (req, res) => {
     throw new HttpError(400, 'Already cancelled');
   }
 
+  if (game.started_at) {
+    throw new HttpError(400, 'The session already started. End it instead of cancelling.');
+  }
+
   await db.query("UPDATE games SET status = 'cancelled' WHERE id = ?", [game.id]);
 
   await db.query(
@@ -500,7 +516,7 @@ router.post('/:id/join', requireAuth, wrap(async (req, res) => {
       throw new HttpError(400, 'This game was cancelled');
     }
 
-    if (new Date(game.starts_at) < new Date()) {
+    if (game.started_at || new Date(game.starts_at) < new Date()) {
       throw new HttpError(400, 'This game already started');
     }
 

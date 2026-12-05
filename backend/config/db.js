@@ -1,3 +1,4 @@
+
 require("dotenv").config();
 const mysql = require("mysql2/promise");
 
@@ -11,14 +12,17 @@ const pool = mysql.createPool({
   connectionLimit: 10,
 
   // TiDB Cloud requires an encrypted connection; local MySQL doesn't need it
-  ssl: process.env.DB_SSL === "true" ? { minVersion: "TLSv1.2", rejectUnauthorized: true } : undefined,
+  ssl:
+    process.env.DB_SSL === "true"
+      ? { minVersion: "TLSv1.2", rejectUnauthorized: true }
+      : undefined,
 
-  // All dates are Philippine time, on your laptop and on Render alike
+  // All JavaScript date conversions use Philippine time (UTC+8)
   timezone: "+08:00",
 });
 
-// Make MySQL's own NOW() use Philippine time too
-pool.on("connection", (conn) => {
+// Make MySQL/TiDB session time use Philippine time too
+pool.pool.on("connection", (conn) => {
   conn.query("SET time_zone = '+08:00'");
 });
 

@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Avatar } from "../components/Placeholders";
@@ -86,13 +87,7 @@ export default function GamePage() {
     autoOpened.current = true;
     if (linkedTab) return;
 
-    const start = new Date(game.starts_at).getTime();
-    const end = start + (game.duration_hours || 2) * 3600000;
-    const now = Date.now();
-
-    if (game.status !== "cancelled" && !game.ended_at && now >= start && now < end) {
-      setTab("session");
-    }
+    if (game.phase === "live") setTab("session");
   }, [game, linkedTab]);
 
   // Runs an action, reloads, and tells the caller if it worked
@@ -144,12 +139,12 @@ export default function GamePage() {
   }
 
   const cancelled = game.status === "cancelled";
-  const past = new Date(game.starts_at) < new Date();
-
-  const endsAt = new Date(new Date(game.starts_at).getTime() + (game.duration_hours || 2) * 3600000);
-
-  const live = past && !cancelled && !game.ended_at && new Date() < endsAt;
-  const canEdit = game.can_manage && !cancelled && !game.ended_at && new Date() < endsAt;
+  const phase = game.phase;
+  const upcoming = phase === "upcoming";
+  const waiting = phase === "waiting";
+  const live = phase === "live";
+  const past = !upcoming; // waiting for the host, live, or finished
+  const canEdit = game.can_manage && (upcoming || waiting);
 
   const full = game.joined_count >= game.slots;
   const online = game.payment_mode === "online";
@@ -177,7 +172,7 @@ export default function GamePage() {
       key: "participants",
       label: `Participants${game.can_manage && game.requests.length ? ` (${game.requests.length})` : ""}`,
     },
-    ...(past && !cancelled ? [{ key: "session", label: live ? "● Live" : "Results" }] : []),
+    ...(past && !cancelled ? [{ key: "session", label: live ? "● Live" : waiting ? "Session" : "Results" }] : []),
     ...(showPayTab ? [{ key: "payment", label: "Payment" }] : []),
   ];
 
@@ -189,6 +184,10 @@ export default function GamePage() {
   const cancelGame = () => {
     if (!window.confirm("Cancel this game? Everyone will be notified.")) return;
     run(() => api.cancelGame(game.id));
+  };
+
+  const startSession = async () => {
+    if (await run(() => api.startSession(game.id))) setTab("session");
   };
 
   const chip = "rounded px-2 py-1 text-xs font-semibold";
@@ -288,16 +287,10 @@ export default function GamePage() {
                   </a>
                 </div>
 
-                {(game.venue_name || game.venue) && (
+                {(game.venue_name || game.venue || game.venue_address) && (
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-[#5B6478]">Venue</p>
-                    {game.venue_id ? (
-                      <Link to={`/venues/${game.venue_id}`} className="font-bold text-[#3B3BDB] hover:underline">
-                        {game.venue_name}
-                      </Link>
-                    ) : (
-                      <p className="font-bold text-[#1F2437]">{game.venue}</p>
-                    )}
+                    <p className="font-bold text-[#1F2437]">Location</p>
+                    <p className="text-sm text-[#5B6478]">{game.venue_name || game.venue}</p>
                     {game.venue_address && (
                       <p className="text-sm text-[#5B6478]">
                         {game.venue_address}
@@ -335,11 +328,54 @@ export default function GamePage() {
                   <p className="text-sm font-semibold text-[#5B6478]">
                     {live
                       ? "This game is happening now. Open the Live tab to follow the matches."
-                      : "This game has already happened."}
+                      : waiting
+                        ? "The scheduled time has arrived. Waiting for the host to start the session."
+                        : "This game has already happened."}
                   </p>
                 )}
               </div>
             </section>
+
+            {/* Session control */}
+            {!cancelled && !editing && (live || waiting || (game.can_manage && upcoming)) && (
+              <section className="rounded-2xl border border-[#D7E4F7] bg-white p-5">
+                {live ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="flex items-center gap-2 text-sm font-bold text-[#0A8A66]">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#FF6B6B]" />
+                      The session is live
+                    </p>
+                    <button
+                      onClick={() => setTab("session")}
+                      className="rounded-xl bg-[#34D974] px-4 py-2 text-sm font-bold text-[#1F2437] hover:bg-[#2BC166]"
+                    >
+                      Open live session
+                    </button>
+                  </div>
+                ) : game.can_manage ? (
+                  <div className="space-y-3">
+                    <p className="text-sm text-[#5B6478]">
+                      {waiting
+                        ? "The scheduled time has arrived. Start the session when everyone is ready."
+                        : game.can_start
+                          ? "Everyone who joined gets a notification when you start."
+                          : `You can start the session from ${formatWhen(game.start_opens_at)}.`}
+                    </p>
+                    <button
+                      onClick={startSession}
+                      disabled={busy || !game.can_start}
+                      className="rounded-xl bg-[#34D974] px-5 py-2.5 text-sm font-bold text-[#1F2437] hover:bg-[#2BC166] disabled:opacity-40"
+                    >
+                      Start session
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-sm font-semibold text-[#5B6478]">
+                    Waiting for the host to start the session.
+                  </p>
+                )}
+              </section>
+            )}
 
             {/* Join actions */}
             {!cancelled && !past && (
@@ -410,7 +446,7 @@ export default function GamePage() {
               </section>
             )}
 
-            {/* Host actions: edit until the session ends, cancel only before it starts */}
+            {/* Host actions: edit and cancel until the session starts */}
             {canEdit && !editing && (
               <section className="rounded-2xl border border-[#D7E4F7] bg-white p-5">
                 <div className="flex flex-wrap gap-3">
@@ -420,15 +456,13 @@ export default function GamePage() {
                   >
                     Edit game
                   </button>
-                  {!past && (
-                    <button
-                      onClick={cancelGame}
-                      disabled={busy}
-                      className="rounded-xl border border-[#E0562B] px-4 py-2 text-sm font-bold text-[#E0562B] hover:bg-[#FDE2DC] disabled:opacity-60"
-                    >
-                      Cancel game
-                    </button>
-                  )}
+                  <button
+                    onClick={cancelGame}
+                    disabled={busy}
+                    className="rounded-xl border border-[#E0562B] px-4 py-2 text-sm font-bold text-[#E0562B] hover:bg-[#FDE2DC] disabled:opacity-60"
+                  >
+                    Cancel game
+                  </button>
                 </div>
               </section>
             )}
@@ -453,13 +487,17 @@ export default function GamePage() {
                         <div className="flex items-center gap-3">
                           <Face name={p.name} src={p.avatar_url} size={48} />
                           <div className="min-w-0 flex-1">
-                            <p className="truncate font-bold text-[#1F2437]">{p.name}</p>
-                            <p className={`text-xs font-semibold ${p.receipt_url ? "text-[#0A8A66]" : "text-[#8A5A00]"}`}>
-                              {p.receipt_url ? "Receipt uploaded" : "Waiting for payment"}
-                            </p>
+                            <p className="font-bold text-[#1F2437]">{p.name}</p>
+                            {p.receipt_url ? (
+                              <a href={p.receipt_url} target="_blank" rel="noreferrer" className="text-sm font-semibold text-[#3B3BDB] hover:underline">
+                                View receipt
+                              </a>
+                            ) : (
+                              <p className="text-xs text-[#8A5A00]">Waiting for receipt</p>
+                            )}
                           </div>
                           {p.receipt_url && (
-                            <a href={p.receipt_url} target="_blank" rel="noreferrer" title="Open receipt">
+                            <a href={p.receipt_url} target="_blank" rel="noreferrer">
                               <img
                                 src={p.receipt_url}
                                 alt="Receipt"

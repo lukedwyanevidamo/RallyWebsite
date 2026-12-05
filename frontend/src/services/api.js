@@ -81,6 +81,7 @@ export const api = {
   createGame: (b) => request('/games', { method: 'POST', body: b }),
   updateGame: (id, b) => request(`/games/${id}`, { method: 'PUT', body: b }),
   cancelGame: (id) => request(`/games/${id}/cancel`, { method: 'POST' }),
+  startSession: (id) => request(`/games/${id}/start`, { method: 'POST' }),
   joinGame: (id) => request(`/games/${id}/join`, { method: 'POST' }),
   leaveGame: (id) => request(`/games/${id}/join`, { method: 'DELETE' }),
   setPaid: (id, userId, paid) => request(`/games/${id}/players/${userId}`, { method: 'PATCH', body: { paid } }),

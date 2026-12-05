@@ -266,12 +266,34 @@ export default function GameSession({ gameId, onEnded }) {
     );
   }
 
-  if (data.phase === "upcoming" || data.phase === "cancelled") {
+    if (["upcoming", "waiting", "cancelled"].includes(data.phase)) {
     return (
       <section className={card}>
+        {error && (
+          <p role="alert" className="mb-3 rounded-xl bg-[#FDE2DC] px-4 py-3 text-sm font-semibold text-[#8A2F10]">
+            {error}
+          </p>
+        )}
         <p className="text-sm text-[#5B6478]">
-          {data.phase === "cancelled" ? "This game was cancelled." : "The live session opens when the game starts."}
+          {data.phase === "cancelled"
+            ? "This game was cancelled."
+            : data.phase === "waiting"
+              ? data.can_manage
+                ? "The scheduled time has arrived. Start the session when everyone is ready."
+                : "Waiting for the host to start the session."
+              : "The live session opens when the host starts it."}
         </p>
+        {data.phase === "waiting" && data.can_manage && (
+          <button
+            onClick={async () => {
+              if (await run(() => api.startSession(gameId), "Session started.")) onEnded?.();
+            }}
+            disabled={busy}
+            className={`${btn.green} mt-3`}
+          >
+            Start session
+          </button>
+        )}
       </section>
     );
   }

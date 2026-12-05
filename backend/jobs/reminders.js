@@ -66,11 +66,11 @@ async function sendRatePromptFor(g) {
 async function sendRatePrompts() {
   const now = new Date();
   const since = new Date(now.getTime() - 48 * 3600 * 1000);
-  const [games] = await db.query(
+    const [games] = await db.query(
     `SELECT id, title, club_id, host_id
      FROM games
-     WHERE status = 'open' AND rate_prompt_sent_at IS NULL AND starts_at >= ?
-       AND (ended_at IS NOT NULL OR DATE_ADD(starts_at, INTERVAL duration_hours HOUR) <= ?)`,
+     WHERE status = 'open' AND rate_prompt_sent_at IS NULL AND started_at IS NOT NULL AND started_at >= ?
+       AND (ended_at IS NOT NULL OR DATE_ADD(started_at, INTERVAL duration_hours HOUR) <= ?)`,
     [since, now]
   );
   for (const g of games) await sendRatePromptFor(g);
