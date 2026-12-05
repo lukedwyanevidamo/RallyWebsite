@@ -29,7 +29,15 @@ const span = (ms) => {
   return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
 };
 const first = (name) => (name || "").split(" ")[0];
-const sideLabel = (n) => (n === 1 ? "Singles" : n === 2 ? "Doubles" : `${n} v ${n}`);
+
+// Singles / Doubles only make sense for racket sports
+const RACKET = ["badminton", "pickleball", "tennis", "table tennis"];
+const sideLabel = (n, sport = "") =>
+  RACKET.includes(String(sport).toLowerCase()) && n <= 2
+    ? n === 1
+      ? "Singles"
+      : "Doubles"
+    : `${n} v ${n}`;
 
 // Shows "1 - 0" or a draw as "½ - ½" for win/draw/loss sports
 function scoreText(m, scoring) {
@@ -165,12 +173,12 @@ function TeamPicker({ players, teams, setTeams }) {
 }
 
 // points: two number boxes, sets: sets won, result: win / draw / loss buttons
-function ScoreInputs({ value, onChange, scoring }) {
+function ScoreInputs({ value, onChange, scoring, labels }) {
   if (scoring === "result") {
     const options = [
-      ["A wins", "1", "0", "bg-[#3B3BDB] text-white"],
-      ["Draw", "1", "1", "bg-[#1F2437] text-white"],
-      ["B wins", "0", "1", "bg-[#E0562B] text-white"],
+      [labels?.[0] || "A wins", "1", "0", "bg-[#3B3BDB] text-white"],
+      [labels?.[1] || "Draw", "1", "1", "bg-[#1F2437] text-white"],
+      [labels?.[2] || "B wins", "0", "1", "bg-[#E0562B] text-white"],
     ];
     return (
       <div className="flex overflow-hidden rounded-xl border border-[#D7E4F7] text-xs font-bold">
@@ -241,7 +249,7 @@ export default function GameSession({
   const [peer, setPeer] = useState({});
 
   // Host controls
-  const [format, setFormat] = useState(teamSize);
+  const [format, setFormat] = useState(cfg.teamSizes.includes(teamSize) ? teamSize : cfg.teamSizes[0]);
   const [court, setCourt] = useState(`${unit} 1`);
   const [picking, setPicking] = useState(false);
   const [teams, setTeams] = useState({});
@@ -316,12 +324,35 @@ export default function GameSession({
     );
   }
 
-  if (data.phase === "upcoming" || data.phase === "cancelled") {
+  // Not started yet: upcoming, waiting for the host, or cancelled
+  if (["upcoming", "waiting", "cancelled"].includes(data.phase)) {
     return (
       <section className={card}>
+        {error && (
+          <p role="alert" className="mb-3 rounded-xl bg-[#FDE2DC] px-4 py-3 text-sm font-semibold text-[#8A2F10]">
+            {error}
+          </p>
+        )}
         <p className="text-sm text-[#5B6478]">
-          {data.phase === "cancelled" ? "This game was cancelled." : "The live session opens when the game starts."}
+          {data.phase === "cancelled"
+            ? "This game was cancelled."
+            : data.phase === "waiting"
+              ? data.can_manage
+                ? "The scheduled time has arrived. Start the session when everyone is ready."
+                : "Waiting for the host to start the session."
+              : "The live session opens when the host starts it."}
         </p>
+        {data.phase === "waiting" && data.can_manage && (
+          <button
+            onClick={async () => {
+              if (await run(() => api.startSession(gameId), "Session started.")) onEnded?.();
+            }}
+            disabled={busy}
+            className={`${btn.green} mt-3`}
+          >
+            Start session
+          </button>
+        )}
       </section>
     );
   }
@@ -492,9 +523,9 @@ export default function GameSession({
           <section className={card}>
             <SectionTitle icon="plus" title="Next match" />
             <div className="flex flex-wrap items-end gap-3">
-              {cfg.teamSizes.length > 1 && (
-                <div>
-                  <p className="mb-1 text-xs font-semibold text-[#5B6478]">Format</p>
+              <div>
+                <p className="mb-1 text-xs font-semibold text-[#5B6478]">Format</p>
+                {cfg.teamSizes.length > 1 ? (
                   <div className="flex overflow-hidden rounded-xl border border-[#D7E4F7] text-sm font-bold">
                     {cfg.teamSizes.map((n) => (
                       <button
@@ -503,12 +534,16 @@ export default function GameSession({
                         onClick={() => setFormat(n)}
                         className={`px-4 py-2 ${format === n ? "bg-[#1F2437] text-white" : "bg-white text-[#5B6478] hover:bg-[#F0F6FE]"}`}
                       >
-                        {sideLabel(n)}
+                        {sideLabel(n, sport)}
                       </button>
                     ))}
                   </div>
-                </div>
-              )}
+                ) : (
+                  <p className="rounded-xl bg-[#F0F6FE] px-4 py-2 text-sm font-bold text-[#5B6478]">
+                    {sideLabel(cfg.teamSizes[0], sport)}
+                  </p>
+                )}
+              </div>
               <label className="block">
                 <span className="mb-1 block text-xs font-semibold text-[#5B6478]">{unit}</span>
                 <input value={court} onChange={(e) => setCourt(e.target.value)} className={`${input} w-32`} />
@@ -586,6 +621,11 @@ export default function GameSession({
                     <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#E3ECF8] pt-3">
                       <ScoreInputs
                         scoring={scoring}
+                        labels={
+                          m.team_a.length === 1 && m.team_b.length === 1
+                            ? [`${first(m.team_a[0].name)} wins`, "Draw", `${first(m.team_b[0].name)} wins`]
+                            : undefined
+                        }
                         value={scores[m.id] || { a: "", b: "" }}
                         onChange={(v) => setScores((s) => ({ ...s, [m.id]: v }))}
                       />
@@ -701,7 +741,8 @@ export default function GameSession({
   // =====================================================================
   const endTime = data.ended_at || data.ends_at;
   const endedEarly = data.ended_at && new Date(data.ended_at) < new Date(data.ends_at);
-  const mvp = standings[0]?.wins > 0 ? standings[0] : null;
+  const top = standings[0];
+  const mvp = top && pts(top) > 0 ? top : null;
   const ranked = standings.filter((p) => p.played > 0);
   const others = present.filter((p) => p.id !== user?.id);
 
@@ -842,7 +883,7 @@ export default function GameSession({
                     <td className="text-center font-bold text-[#0A8A66]">{p.wins}</td>
                     {isResult && <td className="text-center text-[#5B6478]">{p.draws}</td>}
                     <td className="text-center text-[#C2410C]">{p.losses}</td>
-                    <td className="text-right font-bold text-[#1F2437]">{Math.round((p.wins / p.played) * 100)}%</td>
+                    <td className="text-right font-bold text-[#1F2437]">{Math.round((pts(p) / p.played) * 100)}%</td>
                   </tr>
                 ))}
               </tbody>

@@ -41,6 +41,7 @@ const shape = (g, showPay = false) => {
     team_size: g.team_size || cfg.teamSize,
     scoring: cfg.scoring,
     unit: cfg.unit,
+    team_sizes: cfg.teamSizes,
     phase,
     is_live: phase === 'live',
     ends_at: endsAt(g),

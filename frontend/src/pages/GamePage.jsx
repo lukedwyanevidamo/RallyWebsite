@@ -613,6 +613,7 @@ export default function GamePage() {
             sport={game.sport}
             scoring={game.scoring}
             teamSize={game.team_size}
+            teamSizes={game.team_sizes}
             unit={game.unit}
           />
         )}
