@@ -21,6 +21,7 @@ import FindGamesPage from "./pages/FindGamesPage";
 import VenuesPage from "./pages/VenuesPage";
 import VenuePage from "./pages/VenuePage";
 import LeaderboardPage from "./pages/LeaderboardPage";
+import AdminPage from "./pages/AdminPage";
 
 function RequireAuth({ children }) {
   const { user, loading } = useAuth();
@@ -32,6 +33,16 @@ function RequireAuth({ children }) {
   if (!user) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
+  return children;
+}
+
+// Only admins get in; everyone else is sent home.
+// (The API checks the role too, so this is just a friendlier screen.)
+function RequireAdmin({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <p className="p-8 text-center text-[#5B6478]">Loading...</p>;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role !== "admin") return <Navigate to="/" replace />;
   return children;
 }
 
@@ -79,6 +90,7 @@ export default function App() {
         <Route path="/settings" element={guarded(<SettingsPage />)} />
         <Route path="/leaderboard" element={guarded(<LeaderboardPage />)} />
         <Route path="/help" element={guarded(<HelpPage />)} />
+        <Route path="/admin" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
         <Route path="*" element={<p className="p-8">Page not found.</p>} />
       </Routes>
       <ChatDock />

@@ -131,4 +131,19 @@ export const api = {
   autoMatch: (id, b) => request(`/games/${id}/matches/auto`, { method: 'POST', body: b }),
   updateMatch: (id, matchId, b) => request(`/games/${id}/matches/${matchId}`, { method: 'PATCH', body: b }),
   endSession: (id) => request(`/games/${id}/end`, { method: 'POST' }),
+
+    // admin
+  adminStats: () => request('/admin/stats'),
+  adminUsers: (q) => request(`/admin/users${qs({ q })}`),
+  adminUpdateUser: (id, b) => request(`/admin/users/${id}`, { method: 'PATCH', body: b }),
+  adminDeleteUser: (id) => request(`/admin/users/${id}`, { method: 'DELETE' }),
+  adminClubs: () => request('/admin/clubs'),
+  adminDeleteClub: (id) => request(`/admin/clubs/${id}`, { method: 'DELETE' }),
+  adminVenues: () => request('/admin/venues'),
+  adminDeleteVenue: (id) => request(`/admin/venues/${id}`, { method: 'DELETE' }),
+  adminReports: (status) => request(`/admin/reports${qs({ status })}`),
+  dismissReport: (id) => request(`/admin/reports/${id}/dismiss`, { method: 'POST' }),
+  removeReported: (id) => request(`/admin/reports/${id}/remove`, { method: 'POST' }),
+  report: (b) => request('/reports', { method: 'POST', body: b }),
+  
 };
