@@ -202,7 +202,7 @@ router.get('/', optionalAuth, wrap(async (req, res) => {
   // Upcoming = not started yet, or live right now (not ended and before its end time)
   const where = [
     past
-      ? 'g.starts_at < ?'
+      ? '(g.starts_at < ? OR g.started_at IS NOT NULL)'
       : "g.status = 'open' AND g.ended_at IS NULL AND DATE_ADD(COALESCE(g.started_at, g.starts_at), INTERVAL g.duration_hours HOUR) > ?",
   ];
 
