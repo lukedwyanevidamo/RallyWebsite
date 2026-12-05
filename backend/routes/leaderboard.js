@@ -13,12 +13,13 @@ const LOSS = "((mp.team = 'A' AND m.team_a_score < m.team_b_score) OR (mp.team =
 
 // Shared filters on games g joined to clubs c
 function filters(q, now) {
-  // FIX: a game counts once its start time has passed OR it already has a
-  // finished match. This avoids dropping games when the server clock (UTC)
-  // is behind the time the game was scheduled in local time.
+  // A game counts once it has happened: it ended (even early), its start time
+  // has passed, or it already has a finished match.
   const where = [
     "g.status = 'open'",
-    "(g.starts_at < ? OR EXISTS (SELECT 1 FROM matches mx WHERE mx.game_id = g.id AND mx.status = 'done'))",
+    `(g.ended_at IS NOT NULL
+      OR g.starts_at < ?
+      OR EXISTS (SELECT 1 FROM matches mx WHERE mx.game_id = g.id AND mx.status = 'done'))`,
   ];
   const params = [now];
   if (q.period === 'month' || q.period === 'year') {

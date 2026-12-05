@@ -6,6 +6,9 @@ const { requireAuth } = require('../middleware/auth');
 const router = express.Router();
 const num = (v) => Number(v) || 0;
 
+// A game "happened" if it ended (even early) or its start time has passed
+const HAPPENED = '(g.ended_at IS NOT NULL OR g.starts_at < ?)';
+
 // GET /api/me/stats
 router.get('/stats', requireAuth, wrap(async (req, res) => {
   const uid = req.user.id;
@@ -17,9 +20,10 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
     [uid]
   );
 
+  // ended early counts
   const [[games]] = await db.query(
-    `SELECT COALESCE(SUM(g.starts_at < ?), 0) AS played,
-            COALESCE(SUM(g.starts_at >= ?), 0) AS upcoming,
+    `SELECT COALESCE(SUM(${HAPPENED}), 0) AS played,
+            COALESCE(SUM(g.ended_at IS NULL AND g.starts_at >= ?), 0) AS upcoming,
             COALESCE(SUM(g.host_id = ?), 0) AS hosted
      FROM game_players p JOIN games g ON g.id = p.game_id
      WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open'`,
@@ -40,10 +44,11 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
     [uid, uid, uid]
   );
 
+  // ended early counts
   const [months] = await db.query(
     `SELECT DATE_FORMAT(g.starts_at, '%Y-%m') AS ym, COUNT(*) AS n
      FROM game_players p JOIN games g ON g.id = p.game_id
-     WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open' AND g.starts_at < ? AND g.starts_at >= ?
+     WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open' AND ${HAPPENED} AND g.starts_at >= ?
      GROUP BY ym`,
     [uid, now, sixAgo]
   );
@@ -59,39 +64,42 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
     });
   }
 
+  // ended early counts
   const [bySport] = await db.query(
     `SELECT c.sport, COUNT(*) AS n
      FROM game_players p JOIN games g ON g.id = p.game_id JOIN clubs c ON c.id = g.club_id
-     WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open' AND g.starts_at < ?
+     WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open' AND ${HAPPENED}
      GROUP BY c.sport ORDER BY n DESC LIMIT 6`,
     [uid, now]
   );
 
+  // ended early counts
   const [topClubs] = await db.query(
     `SELECT c.id, c.name, COUNT(*) AS n
      FROM game_players p JOIN games g ON g.id = p.game_id JOIN clubs c ON c.id = g.club_id
-     WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open' AND g.starts_at < ?
+     WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open' AND ${HAPPENED}
      GROUP BY c.id ORDER BY n DESC LIMIT 5`,
     [uid, now]
   );
 
+  // ended early counts
   const [teammates] = await db.query(
     `SELECT u.id, u.name, u.avatar_url, COUNT(*) AS n
      FROM game_players a
      JOIN game_players b ON b.game_id = a.game_id AND b.user_id <> a.user_id AND b.status = 'joined'
      JOIN games g ON g.id = a.game_id
      JOIN users u ON u.id = b.user_id
-     WHERE a.user_id = ? AND a.status = 'joined' AND g.status = 'open' AND g.starts_at < ?
+     WHERE a.user_id = ? AND a.status = 'joined' AND g.status = 'open' AND ${HAPPENED}
      GROUP BY u.id ORDER BY n DESC LIMIT 5`,
     [uid, now]
   );
 
-  // Attendance statistics
+  // Attendance statistics (ended early counts)
   const [[att]] = await db.query(
     `SELECT COALESCE(SUM(p.attended = 1), 0) AS present,
             COALESCE(SUM(p.attended IS NOT NULL), 0) AS marked
      FROM game_players p JOIN games g ON g.id = p.game_id
-     WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open' AND g.starts_at < ?`,
+     WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open' AND ${HAPPENED}`,
     [uid, now]
   );
 
@@ -133,9 +141,7 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
     attendance: {
       present: num(att.present),
       marked: num(att.marked),
-      rate: num(att.marked)
-        ? Math.round((num(att.present) / num(att.marked)) * 100)
-        : null,
+      rate: num(att.marked) ? Math.round((num(att.present) / num(att.marked)) * 100) : null,
     },
 
     record: {
@@ -169,7 +175,7 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
   });
 }));
 
-// GET /api/me/history   (games you played or hosted that already happened)
+// GET /api/me/history   (games you played or hosted that already happened, including ones ended early)
 router.get('/history', requireAuth, wrap(async (req, res) => {
   const uid = req.user.id;
   const [rows] = await db.query(
@@ -181,7 +187,7 @@ router.get('/history', requireAuth, wrap(async (req, res) => {
      FROM game_players p
      JOIN games g ON g.id = p.game_id
      JOIN clubs c ON c.id = g.club_id
-     WHERE p.user_id = ? AND p.status = 'joined' AND g.starts_at < ?
+     WHERE p.user_id = ? AND p.status = 'joined' AND ${HAPPENED}
      ORDER BY g.starts_at DESC LIMIT 100`,
     [uid, uid, uid, new Date()]
   );
@@ -195,67 +201,6 @@ router.get('/history', requireAuth, wrap(async (req, res) => {
       attended: r.attended === null ? null : !!r.attended,
     }))
   );
-}));
-
-// GET /api/me/network
-// Only people YOU added; nobody else can see your list
-router.get('/network', requireAuth, wrap(async (req, res) => {
-  const uid = req.user.id;
-
-  const [rows] = await db.query(
-    `SELECT u.id, u.name, u.avatar_url, u.level, u.bio, n.created_at,
-            (SELECT COUNT(*) FROM club_members a JOIN club_members b ON b.club_id = a.club_id
-              WHERE a.user_id = ? AND b.user_id = u.id) AS shared_clubs,
-            (SELECT COUNT(*) FROM game_players a JOIN game_players b ON b.game_id = a.game_id
-              WHERE a.user_id = ? AND b.user_id = u.id AND a.status = 'joined' AND b.status = 'joined') AS games_together
-     FROM network n JOIN users u ON u.id = n.contact_id
-     WHERE n.user_id = ?
-     ORDER BY u.name`,
-    [uid, uid, uid]
-  );
-
-  res.json(rows.map((r) => ({
-    ...r,
-    shared_clubs: num(r.shared_clubs),
-    games_together: num(r.games_together),
-  })));
-}));
-
-// POST /api/me/network/:id
-// Add someone
-router.post('/network/:id', requireAuth, wrap(async (req, res) => {
-  const target = Number(req.params.id);
-
-  if (!target || target === req.user.id) {
-    return res.status(400).json({ error: 'You cannot add yourself' });
-  }
-
-  const [found] = await db.query(
-    'SELECT id FROM users WHERE id = ?',
-    [target]
-  );
-
-  if (!found.length) {
-    return res.status(404).json({ error: 'User not found' });
-  }
-
-  await db.query(
-    'INSERT IGNORE INTO network (user_id, contact_id) VALUES (?, ?)',
-    [req.user.id, target]
-  );
-
-  res.status(201).json({ ok: true });
-}));
-
-// DELETE /api/me/network/:id
-// Remove someone
-router.delete('/network/:id', requireAuth, wrap(async (req, res) => {
-  await db.query(
-    'DELETE FROM network WHERE user_id = ? AND contact_id = ?',
-    [req.user.id, req.params.id]
-  );
-
-  res.json({ ok: true });
 }));
 
 module.exports = router;

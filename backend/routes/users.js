@@ -24,7 +24,8 @@ router.get('/:id', wrap(async (req, res) => {
             (SELECT COUNT(*) FROM posts p WHERE p.user_id = u.id) AS post_count,
             (SELECT COUNT(*) FROM game_players gp JOIN games g ON g.id = gp.game_id
               WHERE gp.user_id = u.id AND gp.status = 'joined' AND (gp.attended IS NULL OR gp.attended = 1)
-                AND g.status = 'open' AND g.starts_at < ?) AS games_played,
+                AND g.status = 'open'
+                AND (g.ended_at IS NOT NULL OR g.starts_at < ?)) AS games_played,
             (SELECT AVG(pr.rating) FROM player_ratings pr WHERE pr.ratee_id = u.id) AS avg_rating,
             (SELECT COUNT(*) FROM player_ratings pr WHERE pr.ratee_id = u.id) AS rating_count
      FROM users u WHERE u.id = ?`,
