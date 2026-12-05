@@ -8,6 +8,8 @@ const num = (v) => Number(v) || 0;
 
 // A game "happened" if it ended (even early) or its start time has passed
 const HAPPENED = '(g.ended_at IS NOT NULL OR g.starts_at < ?)';
+// Players count as present unless the host marked them absent
+const PRESENT = '(p.attended IS NULL OR p.attended = 1)';
 
 // GET /api/me/stats
 router.get('/stats', requireAuth, wrap(async (req, res) => {
@@ -20,14 +22,15 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
     [uid]
   );
 
-  // ended early counts
+  // played = past games you showed up for, missed = past games you were marked absent from
   const [[games]] = await db.query(
-    `SELECT COALESCE(SUM(${HAPPENED}), 0) AS played,
+    `SELECT COALESCE(SUM(${HAPPENED} AND ${PRESENT}), 0) AS played,
+            COALESCE(SUM(${HAPPENED} AND p.attended = 0), 0) AS missed,
             COALESCE(SUM(g.ended_at IS NULL AND g.starts_at >= ?), 0) AS upcoming,
             COALESCE(SUM(g.host_id = ?), 0) AS hosted
      FROM game_players p JOIN games g ON g.id = p.game_id
      WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open'`,
-    [now, now, uid, uid]
+    [now, now, now, uid, uid]
   );
 
   const [[paid]] = await db.query(
@@ -44,11 +47,11 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
     [uid, uid, uid]
   );
 
-  // ended early counts
   const [months] = await db.query(
     `SELECT DATE_FORMAT(g.starts_at, '%Y-%m') AS ym, COUNT(*) AS n
      FROM game_players p JOIN games g ON g.id = p.game_id
-     WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open' AND ${HAPPENED} AND g.starts_at >= ?
+     WHERE p.user_id = ? AND p.status = 'joined' AND ${PRESENT} AND g.status = 'open'
+       AND ${HAPPENED} AND g.starts_at >= ?
      GROUP BY ym`,
     [uid, now, sixAgo]
   );
@@ -64,42 +67,31 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
     });
   }
 
-  // ended early counts
   const [bySport] = await db.query(
     `SELECT c.sport, COUNT(*) AS n
      FROM game_players p JOIN games g ON g.id = p.game_id JOIN clubs c ON c.id = g.club_id
-     WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open' AND ${HAPPENED}
+     WHERE p.user_id = ? AND p.status = 'joined' AND ${PRESENT} AND g.status = 'open' AND ${HAPPENED}
      GROUP BY c.sport ORDER BY n DESC LIMIT 6`,
     [uid, now]
   );
 
-  // ended early counts
   const [topClubs] = await db.query(
     `SELECT c.id, c.name, COUNT(*) AS n
      FROM game_players p JOIN games g ON g.id = p.game_id JOIN clubs c ON c.id = g.club_id
-     WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open' AND ${HAPPENED}
+     WHERE p.user_id = ? AND p.status = 'joined' AND ${PRESENT} AND g.status = 'open' AND ${HAPPENED}
      GROUP BY c.id ORDER BY n DESC LIMIT 5`,
     [uid, now]
   );
 
-  // ended early counts
   const [teammates] = await db.query(
     `SELECT u.id, u.name, u.avatar_url, COUNT(*) AS n
-     FROM game_players a
-     JOIN game_players b ON b.game_id = a.game_id AND b.user_id <> a.user_id AND b.status = 'joined'
-     JOIN games g ON g.id = a.game_id
+     FROM game_players p
+     JOIN game_players b ON b.game_id = p.game_id AND b.user_id <> p.user_id AND b.status = 'joined'
+       AND (b.attended IS NULL OR b.attended = 1)
+     JOIN games g ON g.id = p.game_id
      JOIN users u ON u.id = b.user_id
-     WHERE a.user_id = ? AND a.status = 'joined' AND g.status = 'open' AND ${HAPPENED}
+     WHERE p.user_id = ? AND p.status = 'joined' AND ${PRESENT} AND g.status = 'open' AND ${HAPPENED}
      GROUP BY u.id ORDER BY n DESC LIMIT 5`,
-    [uid, now]
-  );
-
-  // Attendance statistics (ended early counts)
-  const [[att]] = await db.query(
-    `SELECT COALESCE(SUM(p.attended = 1), 0) AS present,
-            COALESCE(SUM(p.attended IS NOT NULL), 0) AS marked
-     FROM game_players p JOIN games g ON g.id = p.game_id
-     WHERE p.user_id = ? AND p.status = 'joined' AND g.status = 'open' AND ${HAPPENED}`,
     [uid, now]
   );
 
@@ -119,6 +111,11 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
     [uid]
   );
 
+  // Attendance: showed up ÷ all past games (unmarked counts as present)
+  const played = num(games.played);
+  const missed = num(games.missed);
+  const total = played + missed;
+
   res.json({
     clubs: {
       joined: num(clubs.joined),
@@ -126,7 +123,7 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
     },
 
     games: {
-      played: num(games.played),
+      played,
       upcoming: num(games.upcoming),
       hosted: num(games.hosted),
       spent: num(paid.spent),
@@ -139,9 +136,10 @@ router.get('/stats', requireAuth, wrap(async (req, res) => {
     },
 
     attendance: {
-      present: num(att.present),
-      marked: num(att.marked),
-      rate: num(att.marked) ? Math.round((num(att.present) / num(att.marked)) * 100) : null,
+      present: played,
+      missed,
+      total,
+      rate: total ? Math.round((played / total) * 100) : null,
     },
 
     record: {
