@@ -53,6 +53,7 @@ app.use("/api/chat", require("./routes/chat"));
 app.use("/api/friends", require("./routes/friends"));
 app.use("/api/venues", require("./routes/venues"));
 app.use("/api/sports", require("./routes/sports"));
+app.use("/api/admin", require("./routes/admin"));
 
 app.use((req, res) => res.status(404).json({ error: "Route not found" }));
 
