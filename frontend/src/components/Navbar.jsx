@@ -19,6 +19,9 @@ const menuItems = [
   { label: "Help", to: "/help", icon: "help" },
 ];
 
+// Only administrators see this entry
+const adminItem = { label: "Admin", to: "/admin", icon: "settings" };
+
 const navLinks = [
   { label: "Home", to: "/", icon: "home" },
   { label: "Feed", to: "/feed", icon: "feed" },
@@ -37,6 +40,8 @@ function Badge({ count }) {
 function UserMenu({ user, unreadCount, onLogout }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+
+  const items = user.role === "admin" ? [...menuItems, adminItem] : menuItems;
 
   const initials = user.name
     .split(" ")
@@ -88,7 +93,7 @@ function UserMenu({ user, unreadCount, onLogout }) {
             <p className="truncate text-xs text-[#1F2437]/70">@{handle}</p>
           </div>
           <ul className="max-h-[70vh] overflow-y-auto py-1">
-            {menuItems.map((item) => (
+            {items.map((item) => (
               <li key={item.label}>
                 <NavLink
                   to={item.to}

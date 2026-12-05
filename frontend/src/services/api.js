@@ -145,5 +145,4 @@ export const api = {
   dismissReport: (id) => request(`/admin/reports/${id}/dismiss`, { method: 'POST' }),
   removeReported: (id) => request(`/admin/reports/${id}/remove`, { method: 'POST' }),
   report: (b) => request('/reports', { method: 'POST', body: b }),
-  
 };

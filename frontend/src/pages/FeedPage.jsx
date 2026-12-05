@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { PostImage } from "../components/Placeholders";
@@ -10,8 +9,87 @@ import { useAuth } from "../context/AuthContext";
 import { timeAgo } from "../services/format";
 
 const filters = ["All", "Clubs", "Network"];
+const REPORT_REASONS = ["Spam", "Harassment or bullying", "Inappropriate content", "Misleading or fake"];
 
-function Comments({ postId, user, onCountChange }) {
+// Small pop-up where a player says why they are reporting a post or comment
+function ReportDialog({ target, onClose, onDone }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await api.report({ target_type: target.type, target_id: target.id, reason: reason.trim() });
+      onDone();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Report this ${target.type}`}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"
+      >
+        <h2 className="text-lg font-black text-[#1F2437]">Report this {target.type}</h2>
+        <p className="mt-1 text-sm text-[#5B6478]">An admin will review it. Your report is private.</p>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          {REPORT_REASONS.map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => setReason(r)}
+              className={`rounded-full border px-3 py-1 text-xs font-bold ${
+                reason === r
+                  ? "border-[#3B3BDB] bg-[#E8E8FB] text-[#3B3BDB]"
+                  : "border-[#D7E4F7] text-[#5B6478] hover:bg-[#F0F6FE]"
+              }`}
+            >
+              {r}
+            </button>
+          ))}
+        </div>
+
+        <textarea
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={3}
+          maxLength={255}
+          placeholder="Tell us what is wrong"
+          className="mt-3 w-full resize-none rounded-xl border border-[#D7E4F7] p-3 text-sm outline-none focus:border-[#34D974]"
+        />
+
+        {error && <p className="mt-2 text-sm font-semibold text-[#C2410C]">{error}</p>}
+
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            onClick={onClose}
+            className="rounded-xl border border-[#D7E4F7] px-4 py-2 text-sm font-bold text-[#1F2437] hover:bg-[#F0F6FE]"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={submit}
+            disabled={busy || reason.trim().length < 3}
+            className="rounded-xl bg-[#E0562B] px-4 py-2 text-sm font-bold text-white hover:bg-[#C2410C] disabled:opacity-40"
+          >
+            {busy ? "Sending..." : "Send report"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Comments({ postId, user, onCountChange, onReport }) {
   const [list, setList] = useState(null);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
@@ -50,6 +128,14 @@ function Comments({ postId, user, onCountChange }) {
               <span className="font-normal text-[#5B6478]">
                 · {timeAgo(c.created_at)}
               </span>
+              {user && c.user_id !== user.id && (
+                <button
+                  onClick={() => onReport(c.id)}
+                  className="ml-2 font-semibold text-[#8A94AB] hover:text-[#E0562B] hover:underline"
+                >
+                  Report
+                </button>
+              )}
             </p>
             <p className="text-sm text-[#2B3145]">{c.body}</p>
           </div>
@@ -94,6 +180,7 @@ export default function FeedPage() {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -102,6 +189,7 @@ export default function FeedPage() {
   const { statusOf, setStatus } = useFriends();
   const [posting, setPosting] = useState(false);
   const [openComments, setOpenComments] = useState({});
+  const [reportTarget, setReportTarget] = useState(null); // { type: "post" | "comment", id }
 
   const load = useCallback(async () => {
     try {
@@ -128,6 +216,13 @@ export default function FeedPage() {
 
     api.myClubs().then(setMyClubs).catch(() => {});
   }, [user]);
+
+  // Hide the "thanks" message after a few seconds
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(""), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   const visible = posts.filter(
     (p) =>
@@ -255,6 +350,10 @@ export default function FeedPage() {
           >
             {error}
           </p>
+        )}
+
+        {notice && (
+          <p className="mb-4 rounded-xl bg-[#E1F9EB] px-4 py-3 text-sm font-semibold text-[#0A8A66]">{notice}</p>
         )}
 
         {/* Composer */}
@@ -463,6 +562,15 @@ export default function FeedPage() {
                   >
                     💬 {post.comment_count}
                   </button>
+
+                  {user && !mine && (
+                    <button
+                      onClick={() => setReportTarget({ type: "post", id: post.id })}
+                      className="ml-auto text-[#8A94AB] hover:text-[#E0562B]"
+                    >
+                      Report
+                    </button>
+                  )}
                 </footer>
 
                 {openComments[post.id] && (
@@ -472,6 +580,7 @@ export default function FeedPage() {
                     onCountChange={(n) =>
                       setCommentCount(post.id, n)
                     }
+                    onReport={(commentId) => setReportTarget({ type: "comment", id: commentId })}
                   />
                 )}
               </article>
@@ -490,6 +599,17 @@ export default function FeedPage() {
       >
         +
       </button>
+
+      {reportTarget && (
+        <ReportDialog
+          target={reportTarget}
+          onClose={() => setReportTarget(null)}
+          onDone={() => {
+            setReportTarget(null);
+            setNotice("Thanks. An admin will review your report.");
+          }}
+        />
+      )}
     </main>
   );
 }
